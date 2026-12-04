@@ -63,7 +63,9 @@ export function scrapeRoute(
       }
       // Trusted: the orchestrator applies the proxy's rules (only hop-by-hop headers dropped).
       const sanitized = trustedHeaders ? req : { ...req, headers: sanitizeHeaders(req.headers) }
-      const orchestratorDeps = trustedHeaders ? { ...deps(), trustedProxyHeaders: true } : deps()
+      const orchestratorDeps = trustedHeaders
+        ? { ...deps(), trustedProxyHeaders: true, scrapeTrustedHeaders: true }
+        : deps()
       scraperStarted = true
       let output: ReadResponse | ExtractResponse | undefined
       const result = await runLoggedScrape(
