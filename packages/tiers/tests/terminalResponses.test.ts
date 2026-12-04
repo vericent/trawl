@@ -138,7 +138,9 @@ describe("HTTP terminal responses", () => {
       return new Response(
         path === "/denied" ? ACCESS_DENIED : path === "/verification" ? VERIFICATION_REQUIRED : originError(originCode),
         {
-          status: path.startsWith("/origin") ? originCode : 200,
+          // Fork: /origin-200 serves the origin template under a 200, the one case tier 1 still
+          // reports as upstream's terminal error (an error status is the fork's page, below).
+          status: path.startsWith("/origin") && path !== "/origin-200" ? originCode : 200,
           headers: { "content-type": "text/html" },
         },
       )
@@ -146,8 +148,11 @@ describe("HTTP terminal responses", () => {
   })
   afterAll(() => server.stop(true))
 
+  // Fork (#11): Cloudflare's error page for a site it can't serve is the site's answer, with its
+  // status, not upstream's cloudflare-origin-http-52x error. Upstream's point stands: no browser,
+  // no proxy fallback spent.
   test.each(ORIGIN_ERROR_CODES)(
-    "the public HTTP scrape reports origin HTTP %i without acquiring a browser or spending proxy fallback",
+    "the public HTTP scrape returns origin HTTP %i's page without acquiring a browser or spending proxy fallback",
     async (code) => {
       let acquired = 0
       const residentialProxyPool = new ProxyPool(["http://residential.invalid:8080"])
@@ -163,21 +168,41 @@ describe("HTTP terminal responses", () => {
         saveSession: async () => {},
         invalidateSession: async () => {},
       }
-      let caught: unknown
-      try {
-        await scrape({ url: `${server.url}origin/${code}`, maxTier: 4, maxTimeout: 3000 }, deps)
-      } catch (error) {
-        caught = error
-      }
-      expect(caught).toBeInstanceOf(ScrapeError)
-      expect((caught as ScrapeError).message).toBe(`cloudflare-origin-http-${code}`)
-      expect((caught as ScrapeError).timings).toMatchObject([
-        { tier: 1, status: "error", reason: `cloudflare-origin-http-${code}` },
-      ])
+      const result = await scrape({ url: `${server.url}origin/${code}`, maxTier: 4, maxTimeout: 3000 }, deps)
+      expect(result.tier).toBe(1)
+      expect(result.statusCode).toBe(code)
+      expect(result.html).toContain("cf-error-details")
+      expect(result.timings).toMatchObject([{ tier: 1, status: "success" }])
       expect(acquired).toBe(0)
       expect(residentialProxyPool.hasAvailable()).toBe(true)
     },
   )
+
+  test("the origin template under a 200 is still upstream's terminal error, with no browser", async () => {
+    let acquired = 0
+    let caught: unknown
+    try {
+      await scrape(
+        { url: `${server.url}origin-200`, maxTier: 4, maxTimeout: 3000 },
+        {
+          minTier: 1,
+          acquireBrowser: async () => {
+            acquired++
+            throw new Error("an origin error must not acquire a browser")
+          },
+          releaseBrowser() {},
+          loadSession: async () => undefined,
+          saveSession: async () => {},
+          invalidateSession: async () => {},
+        },
+      )
+    } catch (error) {
+      caught = error
+    }
+    expect(caught).toBeInstanceOf(ScrapeError)
+    expect((caught as ScrapeError).message).toBe("cloudflare-origin-http-522")
+    expect(acquired).toBe(0)
+  })
 
   test.each(["denied", "verification"])("an HTTP %s wall still permits browser recovery", async (path) => {
     let acquired = 0
@@ -211,10 +236,16 @@ describe("HTTP terminal responses", () => {
   test.each([
     ["denied", "blocked", "akamai-access-denied"],
     ["verification", "blocked", "automated-access-verification-required"],
-    ["origin", "error", "cloudflare-origin-http-522"],
+    ["origin-200", "error", "cloudflare-origin-http-522"],
   ] as const)("classifies %s at the real HTTP seam", async (path, status, reason) => {
     const result = await runTier1(`${server.url}${path}`)
     expect(result.status).toBe(status)
     expect(result.reason).toBe(reason)
+  })
+
+  test("a 522 origin page is the site's answer at the real HTTP seam (fork #11)", async () => {
+    const result = await runTier1(`${server.url}origin`)
+    expect(result.status).toBe("success")
+    expect(result.statusCode).toBe(522)
   })
 })
