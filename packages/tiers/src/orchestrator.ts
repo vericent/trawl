@@ -27,6 +27,7 @@ import { normalizeHtml } from "./utils/html"
 import { HttpSessionCookies, httpReplayProof } from "./utils/httpSessionCookies"
 import { metaRefreshTarget } from "./utils/metaRefresh"
 import { PostReplay } from "./utils/postReplay"
+import { EGRESS_REFUSED, EGRESS_REFUSED_MESSAGE } from "./utils/proxyFailure"
 import { type ProxyPool, proxyIdentity } from "./utils/proxyRotator"
 import { decodeTextBody, isHtmlContentType, isNonHtmlTextContentType, isTextContentType } from "./utils/response"
 import {
@@ -251,7 +252,10 @@ async function scrapeWithinBudget(
   if (req.sessionId && !deps.sessions) throw new RequestValidationError("Browser sessions are unavailable", 503)
   if (namedSession) {
     if (deps.networkProxy && !namedSession.publicOnly)
-      throw new RequestValidationError("MCP requires a publicOnly session; create one through POST /sessions", 400)
+      throw new RequestValidationError(
+        "Public-only egress (MCP, /scrape) requires a publicOnly session; create one through POST /sessions",
+        400,
+      )
     if (req.proxy !== undefined && req.proxy !== namedSession.proxy)
       throw new RequestValidationError("Session proxy is fixed at creation", 400)
     if (
@@ -359,6 +363,9 @@ async function scrapeWithinBudget(
     pendingCaptchas = []
     timings.push(publicResult)
     deps.onTierAttempt?.(publicResult)
+    // Fork: a hop the egress policy refused (a redirect to a private, local or other non-public
+    // address) ends the scrape: no tier may fetch it, so none is tried.
+    if (r.status === "error" && r.reason === EGRESS_REFUSED) throw failure(EGRESS_REFUSED_MESSAGE)
   }
 
   // Opting out of certificate verification also opts in to the crossed-landing guard: an

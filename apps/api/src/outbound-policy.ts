@@ -38,6 +38,16 @@ function isPrivateIp(address: string): boolean {
   return family === 0 || privateAddresses.check(normalized, family === 4 ? "ipv4" : "ipv6")
 }
 
+// A destination refused for being a private, local or otherwise non-public address (the URL's own host,
+// or what its name resolved to). The public egress proxy answers it with 403 and Proxy-Status
+// error=destination_ip_prohibited (public-egress.ts) so the tiers can tell it from an unreachable site.
+export class NonPublicDestinationError extends RequestValidationError {
+  constructor() {
+    super("url must not target a private or local network", 400)
+    this.name = "NonPublicDestinationError"
+  }
+}
+
 export function parsePublicHttpUrl(rawUrl: string): { url: URL; hostname: string } {
   let url: URL
   try {
@@ -61,7 +71,7 @@ export function parsePublicHttpUrl(rawUrl: string): { url: URL; hostname: string
     hostname.endsWith(".local") ||
     (isIP(hostname) && isPrivateIp(hostname))
   ) {
-    throw new RequestValidationError("url must not target a private or local network", 400)
+    throw new NonPublicDestinationError()
   }
 
   return { url, hostname }
@@ -80,9 +90,8 @@ export async function resolvePublicHostname(
   } catch {
     throw new RequestValidationError("url hostname could not be resolved", 400)
   }
-  if (addresses.length === 0 || addresses.some(({ address }) => isPrivateIp(address))) {
-    throw new RequestValidationError("url must not target a private or local network", 400)
-  }
+  if (addresses.length === 0) throw new RequestValidationError("url must not target a private or local network", 400)
+  if (addresses.some(({ address }) => isPrivateIp(address))) throw new NonPublicDestinationError()
   return addresses.map(({ address }) => ({ address, family: isIP(address) }))
 }
 

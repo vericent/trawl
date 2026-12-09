@@ -6,6 +6,7 @@ import type { BrowserHandle, SessionData } from "@trawl/types"
 import { Elysia } from "elysia"
 import { launchPublicEgressBrowser } from "../../../packages/browser/tests/helpers/publicEgressBrowser"
 import { transcribeAudio } from "../../../packages/tiers/src/solvers/stt"
+import { withPublicEgress } from "./deps"
 import { PublicEgressProxy } from "./public-egress"
 import { mcpRoute, runMcpScrape } from "./routes/mcp"
 import { scrapeRoute } from "./routes/scrape"
@@ -36,8 +37,9 @@ describe.skipIf(process.env.TRAWL_MCP_EGRESS_TESTS !== "1")("MCP public network 
         ),
       )
       .use(
+        // as the server wires it (routes/scrape.ts publicScrapeDeps), with this file's guard
         scrapeRoute(
-          () => deps,
+          () => withPublicEgress(deps, guard),
           () => true,
         ),
       )
@@ -95,8 +97,15 @@ describe.skipIf(process.env.TRAWL_MCP_EGRESS_TESTS !== "1")("MCP public network 
       hostname: "127.0.0.1",
       port: 0,
       fetch: (req) => {
-        if (new URL(req.url).pathname !== "/")
-          return new Response("public child", { headers: { "access-control-allow-origin": "*" } })
+        const path = new URL(req.url).pathname
+        // a public page whose redirect leads somewhere private (orgs#1800, review finding 4)
+        const hop: Record<string, string> = {
+          "/to-loopback": `http://127.0.0.1:${privateOrigin.port}/hop`,
+          "/to-loopback-https": `https://127.0.0.1:${privateOrigin.port}/hop`,
+          "/to-private-name": `http://private.example:${privateOrigin.port}/hop`,
+        }
+        if (hop[path]) return new Response(null, { status: 302, headers: { location: hop[path] } })
+        if (path !== "/") return new Response("public child", { headers: { "access-control-allow-origin": "*" } })
         return new Response(
           `<html><head><title>Owned fixture</title></head><body>${content}<script>
         (async()=>{
@@ -113,7 +122,13 @@ describe.skipIf(process.env.TRAWL_MCP_EGRESS_TESTS !== "1")("MCP public network 
     })
     guard = new PublicEgressProxy({
       lookup: async (hostname) => [
-        { address: hostname === "rebind.example" && ++rebindLookups > 1 ? "127.0.0.1" : "1.1.1.1", family: 4 },
+        {
+          address:
+            hostname === "private.example" || (hostname === "rebind.example" && ++rebindLookups > 1)
+              ? "127.0.0.1"
+              : "1.1.1.1",
+          family: 4,
+        },
       ],
       connect: async (address) => {
         connected.push(address)
@@ -158,17 +173,49 @@ describe.skipIf(process.env.TRAWL_MCP_EGRESS_TESTS !== "1")("MCP public network 
     await origin?.stop(true)
     await privateOrigin?.stop(true)
   })
-  test("native /scrape and /v1 retain operator access to private targets", async () => {
-    for (const path of ["/scrape", "/v1"]) {
-      const response = await send(path, {
-        url: `http://127.0.0.1:${privateOrigin.port}/`,
-        ...(path === "/v1" ? { cmd: "request.get" } : {}),
-      })
-      expect(response.status, await response.clone().text()).toBe(200)
-      expect(await response.text()).toContain("Owned public document")
-    }
-    expect(privateHits).toBe(2)
+  test("/v1 retains operator access to private targets; the fork's /scrape refuses them", async () => {
+    const v1 = await send("/v1", { url: `http://127.0.0.1:${privateOrigin.port}/`, cmd: "request.get" })
+    expect(v1.status, await v1.clone().text()).toBe(200)
+    expect(await v1.text()).toContain("Owned public document")
+    expect(privateHits).toBe(1)
+    const scraped = await send("/scrape", { url: `http://127.0.0.1:${privateOrigin.port}/` })
+    expect(scraped.status).toBe(400)
+    expect((await scraped.json()).error).toBe("url must not target a private or local network")
+    expect(privateHits).toBe(1)
   }, 20000)
+  test("/scrape: a browser tier's redirect to a private address is refused, never loaded as the page", async () => {
+    for (const path of ["/to-loopback", "/to-loopback-https", "/to-private-name"]) {
+      privateHits = 0
+      const response = await send("/scrape", {
+        url: `http://1.1.1.1:${origin.port}${path}`,
+        skipHttp: true,
+        maxTimeout: 15000,
+      })
+      const body = await response.json()
+      expect(response.status, `${path} ${JSON.stringify(body)}`).toBe(500)
+      expect(body.html).toBeUndefined()
+      expect(body.error).toStartWith("egress-refused")
+      expect(body.timings.at(-1)).toEqual(expect.objectContaining({ status: "error", reason: "egress-refused" }))
+      expect(body.timings.every((attempt: { tier: number }) => attempt.tier >= 2)).toBe(true)
+      expect(privateHits).toBe(0)
+    }
+  }, 60000)
+  test("/scrape: a public page comes back with its private and rebound subresources blocked", async () => {
+    privateHits = 0
+    rebindLookups = 0
+    const response = await send("/scrape", {
+      url: `http://1.1.1.1:${origin.port}/`,
+      skipHttp: true,
+      waitForSelector: "#egress-done",
+      maxTimeout: 15000,
+    })
+    const body = await response.json()
+    expect(response.status, JSON.stringify(body)).toBe(200)
+    expect(body.html).toContain("Owned public document")
+    expect(body.html).toContain('[200,"blocked","blocked"]')
+    expect(privateHits).toBe(0)
+    cache.clear()
+  }, 25000)
   test("browser subrequests cannot rebind or reach loopback, and cache keys stay isolated", async () => {
     privateHits = 0
     cacheKeys.length = 0

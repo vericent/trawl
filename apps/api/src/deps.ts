@@ -39,6 +39,7 @@ import {
   USER_PREFS,
   WAF_DETECTION_ENABLED,
 } from "./config"
+import { parsePublicHttpUrl } from "./outbound-policy"
 import { isLocalMitmProxy, localProxyCa } from "./proxy/localTrust"
 import { PublicEgressProxy } from "./public-egress"
 import { readRuntimeMemory } from "./runtimeMemory"
@@ -60,6 +61,23 @@ export const publicEgress = new PublicEgressProxy({
       )
   },
 })
+
+// Public destinations only, at every tier: each hop's URL is checked (http(s), no credentials, no
+// private or local literal), and every connection a tier or a page makes goes through the egress
+// proxy, which resolves the name itself and connects only to the public address it checked (so a
+// DNS answer that changes between check and connect can't reach a private one). A request's own
+// proxy stays its upstream: the target is still resolved and pinned here. MCP's scrapes and, in the
+// fork, /scrape's (routes/scrape.ts) run this way.
+export function withPublicEgress(
+  deps: OrchestratorDeps,
+  egress: Pick<PublicEgressProxy, "proxyFor"> = publicEgress,
+): OrchestratorDeps {
+  return {
+    ...deps,
+    validateOutboundUrl: async (url: string) => void parsePublicHttpUrl(url),
+    networkProxy: deps.networkProxy ?? ((upstream?: string) => egress.proxyFor(upstream)),
+  }
+}
 
 type BrowserPoolOptions = ConstructorParameters<typeof BrowserPool>[0]
 

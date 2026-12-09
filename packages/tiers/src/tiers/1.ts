@@ -37,7 +37,7 @@ import { HttpSessionCookies } from "../utils/httpSessionCookies"
 import { planPowWall } from "../utils/nativePow"
 import type { OutboundUrlValidator } from "../utils/outboundPolicy"
 import { planPowCaptcha } from "../utils/powCaptchaPlan"
-import { normalizeProxyError, proxyResponseFailure } from "../utils/proxyFailure"
+import { EGRESS_REFUSED, isEgressRefusalError, normalizeProxyError, proxyResponseFailure } from "../utils/proxyFailure"
 import { decodeTextBody, isHtmlContentType, isTextContentType } from "../utils/response"
 import { tier1Transport, tier1UserAgent } from "../utils/tier1Transport"
 import type { WafEvidence } from "../utils/waf"
@@ -336,7 +336,12 @@ async function runTier1Once(
     let relayResponse = false
     let res: Response
     for (let redirects = 0; ; redirects++) {
-      await validateOutboundUrl?.(currentUrl)
+      // Every hop, the first and each redirect's: one the egress policy refuses is never fetched.
+      try {
+        await validateOutboundUrl?.(currentUrl)
+      } catch {
+        return { tier: 1, certificateError, status: "error", durationMs: Date.now() - start, reason: EGRESS_REFUSED }
+      }
       const fetchHop = (insecure: boolean) =>
         tier1Transport.fetch(currentUrl, {
           timeoutMs: timeoutMs - (Date.now() - start),
@@ -868,11 +873,13 @@ async function runTier1Once(
       reason:
         headersAbort?.signal.aborted && !signal?.aborted
           ? "tier1-response-timeout"
-          : proxy
-            ? normalizeProxyError(err)
-            : err instanceof Error
-              ? err.message
-              : String(err),
+          : networkProxy && isEgressRefusalError(err)
+            ? EGRESS_REFUSED
+            : proxy
+              ? normalizeProxyError(err)
+              : err instanceof Error
+                ? err.message
+                : String(err),
       certificateError: certificateError ?? (isCertificateError(err) ? describeCertificateError(err) : undefined),
     }
   } finally {

@@ -7,9 +7,9 @@ import { Elysia } from "elysia"
 import * as z from "zod/v4"
 import pkg from "../../package.json"
 import { MCP_ALLOWED_ORIGINS } from "../config"
-import { getDeps, getPool, publicEgress } from "../deps"
+import { getDeps, getPool, withPublicEgress } from "../deps"
 import { type MetricsStore, metrics } from "../metrics"
-import { assertPublicHttpUrl, parsePublicHttpUrl } from "../outbound-policy"
+import { assertPublicHttpUrl } from "../outbound-policy"
 import { extractPage, pageMetadata as metadata, READ_MAX_CHARACTERS, readPage } from "../pageContent"
 import { extractionOptionsShape, prepareExtractionRequest, readOptionsShape } from "../pageContent/options"
 import { runLoggedScrape } from "../requestLogging"
@@ -420,17 +420,15 @@ function createServer(poolReady: () => boolean, runScrape: RunScrape, metricsSto
 }
 
 export function runMcpScrape(input: McpScrapeInput, deps: OrchestratorDeps = getDeps()): Promise<ScrapeResult> {
+  // URL syntax is checked per hop; the egress proxy resolves and pins every actual connection.
   return runLoggedScrape(
     "mcp",
     input,
     {
-      ...deps,
+      ...withPublicEgress(deps),
       loadSession: (domain) => deps.loadSession(`mcp:${domain}`),
       saveSession: (domain, data) => deps.saveSession(`mcp:${domain}`, data),
       invalidateSession: (domain) => deps.invalidateSession(`mcp:${domain}`),
-      // URL syntax is checked here; the egress proxy resolves and pins every actual connection.
-      validateOutboundUrl: async (url: string) => void parsePublicHttpUrl(url),
-      networkProxy: deps.networkProxy ?? ((upstream?: string) => publicEgress.proxyFor(upstream)),
     },
     scrape,
   )

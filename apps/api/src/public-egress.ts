@@ -2,7 +2,12 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto"
 import http, { type IncomingMessage, type Server, type ServerResponse } from "node:http"
 import type { Socket } from "node:net"
 import { RequestValidationError } from "@trawl/tiers"
-import { type HostLookup, parsePublicHttpUrl, resolvePublicHostname } from "./outbound-policy"
+import {
+  type HostLookup,
+  NonPublicDestinationError,
+  parsePublicHttpUrl,
+  resolvePublicHostname,
+} from "./outbound-policy"
 import { connectTunnel } from "./proxy/upstreamTunnel"
 
 const MAX_CONNECTIONS = 128
@@ -56,9 +61,7 @@ export class PublicEgressProxy {
         void this.forward(req, res).catch((error) => {
           if (res.headersSent) res.destroy()
           else
-            res
-              .writeHead(this.status(error), { "proxy-status": "trawl-public; error=destination_unavailable" })
-              .end("Proxy request refused")
+            res.writeHead(this.status(error), { "proxy-status": this.proxyStatus(error) }).end("Proxy request refused")
         })
       })
       server.maxConnections = MAX_CONNECTIONS
@@ -72,12 +75,12 @@ export class PublicEgressProxy {
       server.on("connect", (req, socket, head) => {
         const client = socket as Socket
         client.pause()
-        void this.tunnel(req, client, head).catch((error) => this.refuse(client, this.status(error)))
+        void this.tunnel(req, client, head).catch((error) => this.refuse(client, error))
       })
       server.on("upgrade", (req, socket, head) => {
         const client = socket as Socket
         client.pause()
-        void this.upgrade(req, client, head).catch((error) => this.refuse(client, this.status(error)))
+        void this.upgrade(req, client, head).catch((error) => this.refuse(client, error))
       })
       server.on("clientError", (_error, socket) => socket.destroy())
       server.once("error", (error) => {
@@ -116,14 +119,25 @@ export class PublicEgressProxy {
     }
   }
 
+  // Fork: a non-public destination is 403 with RFC 9209's destination_ip_prohibited, apart from a
+  // site that can't be reached (502) or a malformed target (400), so a tier can say the scrape was
+  // refused rather than that the site was down: Bun reports a CONNECT refusal by its status and
+  // phrase, Firefox by its status alone (403: NS_ERROR_PROXY_FORBIDDEN; 400 reads as an unknown host).
   private status(error: unknown): number {
+    if (error instanceof NonPublicDestinationError) return 403
     return error instanceof RequestValidationError ? error.statusCode : 502
   }
 
-  private refuse(socket: Socket, status: number): void {
+  private proxyStatus(error: unknown): string {
+    return `trawl-public; error=${error instanceof NonPublicDestinationError ? "destination_ip_prohibited" : "destination_unavailable"}`
+  }
+
+  private refuse(socket: Socket, error: unknown): void {
     if (socket.destroyed) return
+    const status = this.status(error)
+    const phrase = error instanceof NonPublicDestinationError ? "Destination IP Prohibited" : "Proxy request refused"
     socket.end(
-      `HTTP/1.1 ${status} Proxy request refused\r\n${status === 407 ? 'Proxy-Authenticate: Basic realm="TRAWL"\r\n' : ""}Connection: close\r\nContent-Length: 0\r\n\r\n`,
+      `HTTP/1.1 ${status} ${phrase}\r\n${status === 407 ? 'Proxy-Authenticate: Basic realm="TRAWL"\r\n' : ""}Proxy-Status: ${this.proxyStatus(error)}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`,
     )
   }
 

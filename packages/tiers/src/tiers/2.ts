@@ -27,6 +27,7 @@ import { trackMainDocumentResponses } from "../utils/mainResponse"
 import { followMetaRefresh } from "../utils/metaRefresh"
 import { installOutboundPolicy, type OutboundUrlValidator } from "../utils/outboundPolicy"
 import { installPostReplayRoute } from "../utils/postReplay"
+import { EGRESS_REFUSED, egressRefused, isEgressRefusalError } from "../utils/proxyFailure"
 import { browserDocumentHtml, captureResponse, isHtmlContentType } from "../utils/response"
 import type { RouteLike } from "../utils/sanitize"
 import { routeContinueOverrides } from "../utils/sanitize"
@@ -114,6 +115,9 @@ async function runTier2Task(
     const mainResponse = trackMainDocumentResponses(page, { redirectChain: capture.redirectChain })
 
     await page.goto(url, { waitUntil: "domcontentloaded", timeout: maxTimeout })
+    // A main-document hop the egress proxy refused loads its refusal as the page: never content.
+    const refused = egressRefused(capture, mainResponse)
+    if (refused) return { tier: 2, status: "error", durationMs: Date.now() - start, reason: refused }
     let html = await page.content()
     if (capture.followMetaRefresh && !hasAnubisChallenge(html)) {
       const refresh = await followMetaRefresh(page, budget.remaining(), validateOutboundUrl)
@@ -359,6 +363,9 @@ async function runTier2Task(
 
     const captured = await captureResponse(mainResponse.response)
 
+    // The page navigated itself (script, meta refresh, a later redirect) to a refused address.
+    const lateRefusal = egressRefused(capture, mainResponse)
+    if (lateRefusal) return { tier: 2, status: "error", durationMs: Date.now() - start, reason: lateRefusal }
     return {
       tier: 2,
       status: "success",
@@ -380,7 +387,12 @@ async function runTier2Task(
       tier: 2,
       status: "error",
       durationMs: Date.now() - start,
-      reason: err instanceof Error ? err.message : String(err),
+      reason:
+        capture.networkProxy && isEgressRefusalError(err)
+          ? EGRESS_REFUSED
+          : err instanceof Error
+            ? err.message
+            : String(err),
     }
   } finally {
     await close()
