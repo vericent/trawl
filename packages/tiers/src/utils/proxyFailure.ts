@@ -6,10 +6,45 @@ export function hasProxyStatusError(headers: Record<string, string>): boolean {
   return value !== undefined && /(?:^|[;,]\s*)error\s*=/i.test(value)
 }
 
+// Fork: a hop the public egress proxy (apps/api public-egress.ts; /scrape's and MCP's network) refused
+// because its destination is a private, local or otherwise non-public address. Not a page and not a
+// site that is down: the scrape stops there (orchestrator), whatever tiers are left.
+export const EGRESS_REFUSED = "egress-refused"
+export const EGRESS_REFUSED_MESSAGE =
+  "egress-refused: the URL or one of its redirects leads to a private, local or other non-public address"
+
+// The egress proxy's refusal of a plain-HTTP hop: 403 and RFC 9209's destination_ip_prohibited.
+export function isEgressRefusalResponse(status: number, headers: Record<string, string>): boolean {
+  return (
+    status === 403 &&
+    /^\s*trawl-public\s*;(?:.*[;,])?\s*error\s*=\s*destination_ip_prohibited\b/i.test(headers["proxy-status"] ?? "")
+  )
+}
+
+// Its refusal of a CONNECT (an HTTPS hop): Bun names the status and phrase, Firefox maps a 403 to
+// NS_ERROR_PROXY_FORBIDDEN. Only asked of a request that went through the egress proxy, whose
+// upstream failures are 502s, so a 403 there is the proxy's own refusal.
+export function isEgressRefusalError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err)
+  return /Proxy refused to open a tunnel: 403 Destination IP Prohibited|NS_ERROR_PROXY_FORBIDDEN/i.test(message)
+}
+
+// A browser's main document under the egress proxy (capture.networkProxy): the proxy's refusal, which
+// loads as a page, is never content.
+export function egressRefused(
+  capture: { networkProxy?: unknown },
+  mainResponse: { status: number; headers: Record<string, string> },
+): typeof EGRESS_REFUSED | undefined {
+  return capture.networkProxy && isEgressRefusalResponse(mainResponse.status, mainResponse.headers)
+    ? EGRESS_REFUSED
+    : undefined
+}
+
 export function proxyResponseFailure(
   status: number,
   headers: Record<string, string>,
-): "proxy-authentication-failed" | "proxy-connection-failed" | undefined {
+): typeof EGRESS_REFUSED | "proxy-authentication-failed" | "proxy-connection-failed" | undefined {
+  if (isEgressRefusalResponse(status, headers)) return EGRESS_REFUSED
   if (status === 407) return "proxy-authentication-failed"
   if (hasProxyStatusError(headers)) return "proxy-connection-failed"
   // Squid (Oxylabs' and most forward proxies) marks the error pages it writes itself with

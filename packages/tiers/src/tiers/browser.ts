@@ -26,7 +26,14 @@ import { followMetaRefresh } from "../utils/metaRefresh"
 import { isHardNetworkFailure } from "../utils/network"
 import { installOutboundPolicy, type OutboundUrlValidator } from "../utils/outboundPolicy"
 import { installPostReplayRoute } from "../utils/postReplay"
-import { isProxyTransportFailure, normalizeProxyError, proxyResponseFailure } from "../utils/proxyFailure"
+import {
+  EGRESS_REFUSED,
+  egressRefused,
+  isEgressRefusalError,
+  isProxyTransportFailure,
+  normalizeProxyError,
+  proxyResponseFailure,
+} from "../utils/proxyFailure"
 import {
   browserDocumentHtml,
   type CapturedResponse,
@@ -146,13 +153,19 @@ async function runBrowserTierTask<T extends 3 | 4>(
         status: "error",
         durationMs: Date.now() - start,
         reason:
-          tier === 4 || (proxyUrl && isProxyTransportFailure(gotoErr))
-            ? normalizeProxyError(gotoErr)
-            : gotoErr.message.split("\n")[0],
+          capture.networkProxy && isEgressRefusalError(gotoErr)
+            ? EGRESS_REFUSED
+            : tier === 4 || (proxyUrl && isProxyTransportFailure(gotoErr))
+              ? normalizeProxyError(gotoErr)
+              : gotoErr.message.split("\n")[0],
       }
     }
+    // A main-document hop the egress proxy refused (a redirect to a non-public address) loads its
+    // refusal as the page: never content.
     const earlyProxyFailure =
-      proxyUrl || environmentProxy(url) ? proxyResponseFailure(mainResponse.status, mainResponse.headers) : undefined
+      proxyUrl || environmentProxy(url)
+        ? proxyResponseFailure(mainResponse.status, mainResponse.headers)
+        : egressRefused(capture, mainResponse)
     if (earlyProxyFailure) {
       return { tier, status: "error", durationMs: Date.now() - start, reason: earlyProxyFailure }
     }
@@ -300,6 +313,9 @@ async function runBrowserTierTask<T extends 3 | 4>(
 
     const finalTerminal = terminalResponseFailure(html, mainResponse.headers)
     if (finalTerminal?.status === "error") return { tier, ...finalTerminal, durationMs: Date.now() - start }
+    // The page navigated itself (script, meta refresh, a later redirect) to a refused address.
+    const lateRefusal = egressRefused(capture, mainResponse)
+    if (lateRefusal) return { tier, status: "error", durationMs: Date.now() - start, reason: lateRefusal }
 
     const wall = persistentBrowserWall(
       html,
@@ -383,11 +399,13 @@ async function runBrowserTierTask<T extends 3 | 4>(
       status: "error",
       durationMs: Date.now() - start,
       reason:
-        tier === 4 || (proxyUrl && isProxyTransportFailure(err))
-          ? normalizeProxyError(err)
-          : err instanceof Error
-            ? err.message
-            : String(err),
+        capture.networkProxy && isEgressRefusalError(err)
+          ? EGRESS_REFUSED
+          : tier === 4 || (proxyUrl && isProxyTransportFailure(err))
+            ? normalizeProxyError(err)
+            : err instanceof Error
+              ? err.message
+              : String(err),
     }
   } finally {
     if (capture.sessionPage) {

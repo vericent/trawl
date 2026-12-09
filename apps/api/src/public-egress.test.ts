@@ -235,7 +235,8 @@ describe("public destination egress", () => {
       const url = await proxy.proxyFor()
       expect(await (await fetch("http://rebind.example/first", { proxy: url })).text()).toBe("owned")
       const denied = await fetch("http://rebind.example/second", { proxy: url, signal: AbortSignal.timeout(3000) })
-      expect(denied.status).toBe(400)
+      expect(denied.status).toBe(403)
+      expect(denied.headers.get("proxy-status")).toBe("trawl-public; error=destination_ip_prohibited")
       expect(connects).toBe(1)
       expect(lookups).toBe(2)
     } finally {
@@ -260,7 +261,7 @@ describe("public destination egress", () => {
       const url = await proxy.proxyFor()
       for (const target of ["http://mixed.example/", "http://[::ffff:127.0.0.1]/", "http://127.0.0.1/"]) {
         const result = await fetch(target, { proxy: url, signal: AbortSignal.timeout(3000) })
-        expect(result.status).toBe(400)
+        expect(result.status).toBe(403)
       }
       const withoutAuth = new URL(url)
       withoutAuth.username = ""
@@ -350,7 +351,7 @@ describe("public destination egress", () => {
           req.once("error", reject)
           req.end()
         })
-        expect(status).toBe(target.startsWith("[") ? 400 : 502)
+        expect(status).toBe(target.startsWith("[") ? 403 : 502)
       }
       expect(connects).toBe(1)
     } finally {

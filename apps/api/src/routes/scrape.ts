@@ -12,7 +12,7 @@ import type { ExtractResponse, ReadResponse, ScrapeRequest, ScrapeResponse, Scra
 import { type Context, Elysia } from "elysia"
 import { flareSolverrError } from "../adapters/flaresolverr"
 import { SCRAPE_TRUSTED_HEADERS } from "../config"
-import { getDeps, getPool } from "../deps"
+import { getDeps, getPool, withPublicEgress } from "../deps"
 import { type MetricsStore, metrics } from "../metrics"
 import { preparePageOperation } from "../pageContent/options"
 import { runLoggedScrape } from "../requestLogging"
@@ -33,13 +33,22 @@ export function publicScrapeResult(result: ScrapeResult, includeBody: boolean): 
   }
 }
 
+// Fork (orgs#1800, review finding 4): the server's /scrape (and /read, /extract,
+// /sessions/:id/scrape) reach public destinations only, the way MCP's scrapes do: every tier's every
+// hop and every subresource a page loads goes through the public egress proxy (deps.withPublicEgress).
+// A redirect to a private, local or other non-public address ends the scrape with egress-refused; a
+// subresource there is blocked. Nothing in a request turns this off: a request's `proxy` is only the
+// proxy's upstream, and a `sessionId` must name a publicOnly session (the orchestrator refuses
+// others). Callers that pass their own deps (tests with loopback fixtures) take them as given.
+export const publicScrapeDeps = (): OrchestratorDeps => withPublicEgress(getDeps())
+
 // Native TRAWL API - richer response (tier, timings, sessionCached).
 // Error mapping:
 //   503 - pool still initializing (native { error })
 //   429 - pool exhausted (FlareSolverr envelope; uniform with /v1)
 //   500 - other scrape exception (native { error, timings, blockedEvidence })
 export function scrapeRoute(
-  deps: () => OrchestratorDeps = getDeps,
+  deps: () => OrchestratorDeps = publicScrapeDeps,
   poolReady: () => unknown = getPool,
   metricsStore: MetricsStore = metrics,
   trustedHeaders: boolean = SCRAPE_TRUSTED_HEADERS,
@@ -63,9 +72,12 @@ export function scrapeRoute(
       }
       // Trusted: the orchestrator applies the proxy's rules (only hop-by-hop headers dropped).
       const sanitized = trustedHeaders ? req : { ...req, headers: sanitizeHeaders(req.headers) }
+      const baseDeps = deps()
+      // The asked URL itself, before any tier: a non-public one is the caller's error (400).
+      await baseDeps.validateOutboundUrl?.(req.url)
       const orchestratorDeps = trustedHeaders
-        ? { ...deps(), trustedProxyHeaders: true, scrapeTrustedHeaders: true }
-        : deps()
+        ? { ...baseDeps, trustedProxyHeaders: true, scrapeTrustedHeaders: true }
+        : baseDeps
       scraperStarted = true
       let output: ReadResponse | ExtractResponse | undefined
       const result = await runLoggedScrape(

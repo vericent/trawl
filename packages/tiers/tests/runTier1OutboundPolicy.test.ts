@@ -23,7 +23,8 @@ describe("Tier 1 outbound policy", () => {
       if (new URL(url).pathname === "/private") throw new Error("private redirect blocked")
     })
 
-    expect(result).toMatchObject({ tier: 1, status: "error", reason: "private redirect blocked" })
+    // fork: a refused hop is egress-refused, which ends the scrape (orchestrator)
+    expect(result).toMatchObject({ tier: 1, status: "error", reason: "egress-refused" })
     expect(privateTargetHits).toBe(0)
   })
 })
