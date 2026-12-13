@@ -92,7 +92,7 @@ the full remaining deadline. HTTP-only requests and other methods retain their o
 cached clearance replays keep their existing shorter budget. A Cloudflare `cf-mitigated: challenge`
 header triggers escalation immediately, without waiting for the challenge body to finish.
 
-**Skip with:** `skipHttp: true` in the request body, or deployment-wide `SCRAPE_MIN_TIER=2`.
+**Skip with:** `skipHttp: true` or `minTier: 2` (or higher) in the request body, or deployment-wide `SCRAPE_MIN_TIER=2`.
 Use `maxTier: 1` to cap execution at Tier 1 instead.
 
 <span id="tier-2-&#8212;-cached-browser-session"></span>
