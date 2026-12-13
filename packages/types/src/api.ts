@@ -41,6 +41,9 @@ export interface ScrapeRequest {
   // Solve embedded form widgets after clearing access challenges. Defaults to true.
   solveEmbeddedCaptchas?: boolean
   maxTier?: 1 | 2 | 3 | 4
+  // Start no lower than this tier, for this request only. Raises the deployment's
+  // SCRAPE_MIN_TIER, never lowers it; 4 starts with the configured residential proxy (or `proxy`).
+  minTier?: 1 | 2 | 3 | 4
   sessionId?: string
   cookies?: InputCookie[]
   headers?: Record<string, string>

@@ -287,7 +287,12 @@ async function scrapeWithinBudget(
   const maxTier = proxyHttpOnly ? 1 : (req.maxTier ?? 4)
   if (req.cookies !== undefined) normalizeInputCookies(req.cookies, req.url)
   const importedCookies = Boolean(req.cookies?.length)
-  const minTier = Math.max(deps.minTier ?? 1, importedCookies ? 3 : req.skipHttp ? 2 : 1) as TierResult["tier"]
+  // The deployment's floor (SCRAPE_MIN_TIER), raised, never lowered, by the request's own `minTier`.
+  const minTier = Math.max(
+    deps.minTier ?? 1,
+    req.minTier ?? 1,
+    importedCookies ? 3 : req.skipHttp ? 2 : 1,
+  ) as TierResult["tier"]
   const timings: TierResult[] = []
   const domain = extractDomain(req.url)
   const explicitProxy = req.proxy

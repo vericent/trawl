@@ -71,6 +71,12 @@ export function validateScrapeRequest(body: unknown): asserts body is ScrapeRequ
       400,
     )
   }
+  if (req.minTier !== undefined && !(Number.isInteger(req.minTier) && req.minTier >= 1 && req.minTier <= 4)) {
+    throw new RequestValidationError("minTier must be 1, 2, 3, or 4", 400)
+  }
+  if (req.minTier !== undefined && typeof req.maxTier === "number" && req.minTier > req.maxTier) {
+    throw new RequestValidationError("minTier cannot exceed maxTier", 400)
+  }
   if (req.screenshot !== undefined && typeof req.screenshot !== "boolean") {
     throw new RequestValidationError("screenshot must be a boolean", 400)
   }
