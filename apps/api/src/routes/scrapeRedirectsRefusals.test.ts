@@ -56,7 +56,7 @@ type Answer = {
   timings?: { tier: number; status: string; reason?: string }[]
 }
 const post = async (body: Record<string, unknown>) => {
-  const res = await scrapeRoute(deps, () => ({}), undefined, false).handle(
+  const res = await scrapeRoute(deps, () => ({}), undefined, undefined, false).handle(
     new Request("http://localhost/scrape", {
       method: "POST",
       headers: { "content-type": "application/json" },

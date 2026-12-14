@@ -48,7 +48,7 @@ export class NonPublicDestinationError extends RequestValidationError {
   }
 }
 
-export function parsePublicHttpUrl(rawUrl: string): { url: URL; hostname: string } {
+export function parsePublicHttpUrl(rawUrl: string, publicOnly = true): { url: URL; hostname: string } {
   let url: URL
   try {
     url = new URL(rawUrl)
@@ -66,10 +66,11 @@ export function parsePublicHttpUrl(rawUrl: string): { url: URL; hostname: string
     .replace(/\.$/, "")
     .replace(/^\[|\]$/g, "")
   if (
-    hostname === "localhost" ||
-    hostname.endsWith(".localhost") ||
-    hostname.endsWith(".local") ||
-    (isIP(hostname) && isPrivateIp(hostname))
+    publicOnly &&
+    (hostname === "localhost" ||
+      hostname.endsWith(".localhost") ||
+      hostname.endsWith(".local") ||
+      (isIP(hostname) && isPrivateIp(hostname)))
   ) {
     throw new NonPublicDestinationError()
   }

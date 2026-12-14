@@ -18,6 +18,10 @@ For an existing session, `POST /sessions/:id/scrape` accepts the same options an
 ```typescript
 interface ScrapeRequest {
   url: string
+  method?: string                       // target HTTP method, default GET
+  body?: string                         // text, or canonical base64 with bodyEncoding
+  bodyEncoding?: "base64"               // decode bytes before contacting the target
+  targetAuth?: TargetAuth               // explicit HTTP-only target credentials, see below
   detectWaf?: boolean                    // identify WAF providers offline, default true
   maxTimeout?: number                    // ms, default SCRAPE_MAX_TIMEOUT_MS (60000)
   solveEmbeddedCaptchas?: boolean         // attempt embedded form widgets, default true
@@ -108,6 +112,38 @@ when a known JSON endpoint provides that data directly.
 | `includeBody`               | boolean  | false    | Also return the response's bytes as `body`, base64, with any Content-Encoding undone (`bodyEncoding: "base64"`). Text answers already arrive in `html`; use this for binary files such as a gzipped sitemap served as `application/gzip`, where `html` is empty |
 | `maxRedirects`              | number   | -        | Tier 1 follows at most this many redirects (0 to 19); the next 3xx comes back as the answer, with its `location` and `set-cookie` in `responseHeaders`, so the caller can follow it and keep each hop's cookies. Needs `maxTier: 1` |
 | `returnRefusals`            | boolean  | false    | With `maxTier: 1`, a refusal (403, 429, a block page) or a page tier 1 would hand to a browser (a challenge, a captcha widget, a JavaScript shell) comes back as the answer, with its `statusCode`, `responseHeaders` (such as `retry-after`) and page in `html`, instead of a 500 with no page. `timings[0]` carries tier 1's verdict (`status`, `reason`) |
+
+### Binary bodies and target authentication
+
+Set `bodyEncoding: "base64"` with a canonical base64 string to send exact target bytes.
+Supported body methods are POST, PUT, PATCH, DELETE and QUERY. Decoded bodies are limited
+to 1 MiB, and existing HTTP request/transport byte limits still apply to the larger base64
+envelope. Supply a target Content-Type. POST can use the existing browser replay path;
+other binary methods require `maxTier: 1`, without a browser session, imported cookies,
+`skipHttp` or screenshots. A request outside these constraints returns 400.
+
+`targetAuth` accepts one of:
+
+```ts
+type TargetAuth =
+  | { type: "basic"; username: string; password: string }
+  | { type: "bearer"; token: string }
+  | { type: "api-key"; name: string; value: string; in: "header" | "query" }
+```
+
+Target Auth requires explicit `maxTier: 1`, without browser sessions, imported cookies,
+`skipHttp` or screenshots. It never loads or saves shared clearance sessions. A header
+credential replaces a matching target header and is stripped on cross-origin redirects.
+A query API key is encoded into the initial target URL. Raw reserved headers remain
+restricted; use this typed option for target Authorization. These credentials are separate
+from the bearer key that authenticates your connection to TRAWL.
+
+`GET /capabilities` advertises `requestOptions.binaryBodies` and `requestOptions.targetAuth`.
+The desktop refuses these features when the instance does not advertise support. Its
+file editor limits attachments to 128 KiB combined and multipart bodies to 256 KiB;
+files and credentials remain in memory until the draft/window is closed. The server's
+optional request capture can retain target credentials and binary payloads under its
+existing authenticated storage policy. See [observability](/api-reference/observability).
 
 ### Embedded CAPTCHA widgets
 
@@ -490,7 +526,7 @@ HTTP status codes:
 | Code | Meaning                                                              |
 | ---- | -------------------------------------------------------------------- |
 | 200  | `tier` succeeded                                                     |
-| 400  | Malformed request body                                               |
+| 400  | Malformed request body or target URL (absolute HTTP(S) URL required)   |
 | 429  | Pool exhausted - all browsers busy past `BROWSER_ACQUIRE_TIMEOUT_MS` |
 | 503  | Browser pool initializing                                            |
 | 500  | Internal error                                                       |
