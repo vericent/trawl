@@ -104,7 +104,7 @@ export async function runTier1(
   url: string,
   extraHeaders?: Record<string, string>,
   method?: string,
-  body?: string,
+  body?: string | Buffer<ArrayBuffer>,
   proxy?: string,
   validateOutboundUrl?: OutboundUrlValidator,
   ignoreCertificateErrors?: boolean,
@@ -116,8 +116,9 @@ export async function runTier1(
   observeResponse?: (evidence: WafEvidence) => void,
   networkProxy?: string,
   relay?: HttpRelayMode,
-  // Follow at most this many redirects; the next one is returned as the answer (its Location and
-  // Set-Cookie with it), so a caller can follow it itself. Unset: follow them all (up to the cap).
+  credentialHeader?: string,
+  // Fork: follow at most this many redirects; the next one is returned as the answer (its Location
+  // and Set-Cookie with it), so a caller can follow it itself. Unset: follow them all (up to the cap).
   maxRedirects?: number,
 ): Promise<Tier1Result> {
   const start = Date.now()
@@ -147,6 +148,7 @@ export async function runTier1(
       networkProxy,
       maxResponseBytes,
       relayMode,
+      credentialHeader,
       maxRedirects,
     )
   const first = await once(url, extraHeaders, sessionCookies, undefined, relay)
@@ -188,7 +190,14 @@ export async function runTier1(
     const headers: Record<string, string> = {}
     for (const [name, value] of Object.entries(extraHeaders ?? {})) headers[name.toLowerCase()] = value
     if (new URL(pageUrl).origin !== new URL(url).origin) {
-      for (const name of ["authorization", "cookie", "proxy-authorization", "host"]) delete headers[name]
+      for (const name of [
+        "authorization",
+        "cookie",
+        "proxy-authorization",
+        "host",
+        ...(credentialHeader ? [credentialHeader.toLowerCase()] : []),
+      ])
+        delete headers[name]
     }
     const cookies =
       sessionCookies ??
@@ -287,7 +296,7 @@ async function runTier1Once(
   url: string,
   extraHeaders?: Record<string, string>,
   method?: string,
-  body?: string,
+  body?: string | Buffer<ArrayBuffer>,
   proxy?: string,
   validateOutboundUrl?: OutboundUrlValidator,
   ignoreCertificateErrors?: boolean,
@@ -300,6 +309,7 @@ async function runTier1Once(
   networkProxy?: string,
   maxResponseBytes?: number,
   relay?: HttpRelayMode,
+  credentialHeader?: string,
   maxRedirects?: number,
 ): Promise<Tier1Result> {
   const start = Date.now()
@@ -398,7 +408,14 @@ async function runTier1Once(
       redirected = true
       const nextUrl = new URL(location, currentUrl)
       if (nextUrl.origin !== new URL(currentUrl).origin) {
-        for (const name of ["authorization", "cookie", "proxy-authorization", "host"]) delete headers[name]
+        for (const name of [
+          "authorization",
+          "cookie",
+          "proxy-authorization",
+          "host",
+          ...(credentialHeader ? [credentialHeader.toLowerCase()] : []),
+        ])
+          delete headers[name]
       }
       currentUrl = nextUrl.href
       if (

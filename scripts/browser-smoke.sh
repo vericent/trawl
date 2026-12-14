@@ -8,6 +8,7 @@ image=${1:-trawl-smoke}
 suites=(
   apps/api/src/shutdown.integration.test.ts
   apps/api/src/browserSessions.integration.test.ts
+  apps/api/src/egressDefaults.integration.test.ts
   apps/api/src/proxySessions.integration.test.ts
   apps/api/src/httpReplay.integration.test.ts
   apps/api/src/turnstile.integration.test.ts
@@ -49,7 +50,7 @@ do
     continue
   fi
   # Persistent contexts need headroom; the runtime memory guard may retire them.
-  if [[ "$suite" == apps/api/src/browserSessions.integration.test.ts || "$suite" == apps/api/src/shutdown.integration.test.ts || "$suite" == apps/api/src/terminalResponses.integration.test.ts ]]; then
+  if [[ "$suite" == apps/api/src/browserSessions.integration.test.ts || "$suite" == apps/api/src/egressDefaults.integration.test.ts || "$suite" == apps/api/src/shutdown.integration.test.ts || "$suite" == apps/api/src/terminalResponses.integration.test.ts ]]; then
     memory_limit=2g
   fi
   # Ad-blocked readiness runs need headroom; also catch root-owned browser caches.
@@ -75,10 +76,12 @@ do
     -e TRAWL_TERMINAL_RESPONSE_TESTS=1 \
     -e TRAWL_EXTERNAL_CAPTCHA_TESTS=1 \
     -e TRAWL_SHUTDOWN_TESTS=1 \
+    -e TRAWL_EGRESS_DEFAULT_TESTS=1 \
     -e TRAWL_POOL_RESOURCE_TESTS="${TRAWL_POOL_RESOURCE_TESTS:-0}" \
     -v "$repo_root/packages/browser/tests:/app/packages/browser/tests:ro" \
     -v "$repo_root/apps/api/src/browserSessions.integration.test.ts:/app/apps/api/src/browserSessions.integration.test.ts:ro" \
     -v "$repo_root/apps/api/src/shutdown.integration.test.ts:/app/apps/api/src/shutdown.integration.test.ts:ro" \
+    -v "$repo_root/apps/api/src/egressDefaults.integration.test.ts:/app/apps/api/src/egressDefaults.integration.test.ts:ro" \
     -v "$repo_root/apps/api/src/proxySessions.integration.test.ts:/app/apps/api/src/proxySessions.integration.test.ts:ro" \
     -v "$repo_root/apps/api/src/httpReplay.integration.test.ts:/app/apps/api/src/httpReplay.integration.test.ts:ro" \
     -v "$repo_root/apps/api/src/turnstile.integration.test.ts:/app/apps/api/src/turnstile.integration.test.ts:ro" \

@@ -47,7 +47,7 @@ const SENT = {
 }
 
 const seen = async (trusted: boolean, path = "/") => {
-  const res = await scrapeRoute(deps, () => ({}), undefined, trusted).handle(
+  const res = await scrapeRoute(deps, () => ({}), undefined, undefined, trusted).handle(
     new Request("http://localhost/scrape", {
       method: "POST",
       headers: { "content-type": "application/json" },

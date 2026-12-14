@@ -93,6 +93,7 @@ const post = async (body: Record<string, unknown>) => {
     () => withPublicEgress(fixtureDeps(), guard),
     () => ({}),
     undefined,
+    undefined,
     true,
   ).handle(
     new Request("http://localhost/scrape", {

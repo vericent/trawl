@@ -13,6 +13,8 @@
 
 import { randomUUID } from "node:crypto"
 import { unlink } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { contextProxy, newProxiedRequestContext } from "@trawl/browser"
 import type { Page } from "patchright"
 import { environmentProxy } from "../utils/envProxy"
@@ -162,9 +164,9 @@ async function transcribeGoogle(
   language = "en",
 ): Promise<string | undefined> {
   const id = randomUUID().slice(0, 8)
-  const mp3 = `/tmp/trawl-${id}.mp3`
-  const flac8 = `/tmp/trawl-${id}-8k.flac`
-  const flac16 = `/tmp/trawl-${id}-16k.flac`
+  const mp3 = join(tmpdir(), `trawl-${id}.mp3`)
+  const flac8 = join(tmpdir(), `trawl-${id}-8k.flac`)
+  const flac16 = join(tmpdir(), `trawl-${id}-16k.flac`)
   try {
     const res = await download({
       // Use Firefox UA to match Camoufox - Google may serve different content by browser
@@ -255,7 +257,9 @@ export function normaliseAudioAnswer(text: string): string {
   return text
     .toLowerCase()
     .replace(/(?<=\p{N})[^\p{L}\p{N}\s]+(?=\p{N})/gu, "")
-    .replace(/(?<=\p{L})['\u2019](?=\p{L})/gu, "")
+    .replace(/(?<=\p{L})['’](?=\p{L})/gu, "")
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim()
 }
+
+export const sttSettings = Object.freeze({ STT_MODEL })
