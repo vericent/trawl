@@ -129,3 +129,25 @@ describe("API request validation", () => {
     expect(requestUrl(null)).toBe("")
   })
 })
+
+describe("minTier", () => {
+  test("accepts 1 to 4, and one at or under maxTier", () => {
+    for (const minTier of [1, 2, 3, 4])
+      expect(() => validateScrapeRequest({ url: "https://example.com", minTier })).not.toThrow()
+    expect(() => validateScrapeRequest({ url: "https://example.com", minTier: 3, maxTier: 3 })).not.toThrow()
+  })
+
+  for (const minTier of [0, 5, 2.5, "4", null, true]) {
+    test(`rejects minTier ${JSON.stringify(minTier)}`, () => {
+      expect(() => validateScrapeRequest({ url: "https://example.com", minTier })).toThrow(
+        new RequestValidationError("minTier must be 1, 2, 3, or 4", 400),
+      )
+    })
+  }
+
+  test("rejects a minTier above maxTier", () => {
+    expect(() => validateScrapeRequest({ url: "https://example.com", minTier: 4, maxTier: 3 })).toThrow(
+      new RequestValidationError("minTier cannot exceed maxTier", 400),
+    )
+  })
+})

@@ -135,3 +135,66 @@ describe("deployment-wide minimum tier", () => {
     expect(events).toEqual([])
   })
 })
+
+describe("per-request minimum tier", () => {
+  test("a request's minTier 4 starts with the residential proxy on a deployment with no floor", async () => {
+    const events: string[] = []
+    const proxies: string[] = []
+    tier1Transport.fetch = (async () => {
+      events.push("fetch")
+      throw new Error("Tier 1 must be skipped")
+    }) as unknown as typeof fetch
+    const result = await scrape({ url: "https://example.test", minTier: 4 }, dependencies(undefined, events, true), {
+      tier2: async () => {
+        throw new Error("Tier 2 must be skipped")
+      },
+      tier3: async () => {
+        throw new Error("Tier 3 must be skipped")
+      },
+      tier4: async (_url, _handle, _timeout, proxy) => {
+        proxies.push(proxy)
+        return { tier: 4, status: "success", durationMs: 1, html: "<html>residential</html>" }
+      },
+    })
+
+    expect(result.tier).toBe(4)
+    expect(proxies).toEqual(["http://residential.example:8080"])
+    expect(result.timings.map(({ tier }) => tier)).toEqual([4])
+  })
+
+  test("a request's minTier 3 skips plain HTTP and the session cache", async () => {
+    const events: string[] = []
+    const result = await scrape({ url: "https://example.test", minTier: 3 }, dependencies(undefined, events), {
+      tier2: async () => {
+        throw new Error("Tier 2 must be skipped")
+      },
+      tier3: async () => ({ tier: 3, status: "success", durationMs: 1, html: "<html>fresh</html>" }),
+    })
+
+    expect(result.tier).toBe(3)
+    expect(events).toEqual(["acquire", "release"])
+  })
+
+  test("a request's minTier never lowers the deployment's floor", async () => {
+    const events: string[] = []
+    const result = await scrape({ url: "https://example.test", minTier: 1 }, dependencies(3, events), {
+      tier2: async () => {
+        throw new Error("Tier 2 must be skipped")
+      },
+      tier3: async () => ({ tier: 3, status: "success", durationMs: 1, html: "<html>fresh</html>" }),
+    })
+
+    expect(result.tier).toBe(3)
+  })
+
+  test("a request's minTier 4 with no residential proxy fails before any work", async () => {
+    const events: string[] = []
+    const error = await scrape({ url: "https://example.test", minTier: 4 }, dependencies(undefined, events)).catch(
+      (cause) => cause,
+    )
+
+    expect(error).toBeInstanceOf(ScrapeError)
+    expect(error.message).toBe("Tier 4 requires RESIDENTIAL_PROXY_URL or a per-request proxy.")
+    expect(events).toEqual([])
+  })
+})
