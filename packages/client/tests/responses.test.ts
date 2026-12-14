@@ -26,7 +26,9 @@ const detailed: ScrapeResponse = {
   captchasSolved: ["altcha"],
   captchaDiagnostics: [{ kind: "altcha", status: "solved" }],
   proxyUsed: false,
-  body: { "0": 72, "1": 105 },
+  // Fork: /scrape sends the body as base64 text, and only when the request set includeBody
+  body: "SGk=",
+  bodyEncoding: "base64",
   responseHeaders: { "content-type": "text/html" },
   contentType: "text/html",
   screenshot: "aGVsbG8=",
@@ -61,13 +63,14 @@ const stats: StatsResponse = { browsers: 1, available: 1, busy: 0, stalled: 0, l
 describe("SDK response boundary", () => {
   test("accepts legacy responses, nullable capture fields and unknown future fields", async () => {
     expect(await clientFor(page).scrape({ url: page.url })).toEqual(page)
-    const bodies: NonNullable<ScrapeResponse["body"]>[] = [
-      { "0": 72, "1": 105 },
-      { type: "Buffer", data: [72, 105] },
-    ]
+    const bodies: NonNullable<ScrapeResponse["body"]>[] = ["SGk=", ""]
     for (const body of bodies) {
       expect((await clientFor({ ...page, body }).scrape({ url: page.url })).body).toEqual(body)
     }
+    // upstream's per-byte body never comes from the fork's server
+    await expect(clientFor({ ...page, body: { "0": 72, "1": 105 } }).scrape({ url: page.url })).rejects.toThrow(
+      "Unexpected TRAWL API response",
+    )
     const data = { ...detailed, futureMetadata: { enabled: true } }
     expect(await clientFor(data).inspect({ url: page.url })).toMatchObject(data)
     expect(await clientFor(page).inspect({ url: page.url })).toEqual({

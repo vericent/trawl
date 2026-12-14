@@ -30,13 +30,10 @@ export const isBytes = (value: unknown): value is Uint8Array =>
 const finiteNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value)
 const positiveNumber = (value: unknown): value is number => finiteNumber(value) && value >= 0
 const optionalString = (value: unknown): boolean => value === undefined || typeof value === "string"
-const isByte = (value: unknown): value is number =>
-  typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 255
-const isNavigationBody = (value: unknown): boolean =>
-  isRecord(value) &&
-  (value.type === "Buffer"
-    ? Array.isArray(value.data) && value.data.every(isByte)
-    : Object.entries(value).every(([key, byte]) => /^(0|[1-9][0-9]*)$/.test(key) && isByte(byte)))
+// Fork: /scrape sends the body as base64 text, with bodyEncoding "base64", only when the request set
+// includeBody (packages/types' ScrapeResponse); never upstream's per-byte object
+const isScrapeBody = (body: unknown, encoding: unknown): boolean =>
+  typeof body === "string" && (encoding === undefined || encoding === "base64")
 const stringRecord = (value: unknown): value is Record<string, string> =>
   isRecord(value) && Object.values(value).every((item) => typeof item === "string")
 const isTier = (value: unknown): value is TierResult["tier"] =>
@@ -245,7 +242,7 @@ export const isScrapeResponse = (value: unknown): value is ScrapeResponse =>
         (item) => isRecord(item) && typeof item.kind === "string" && typeof item.status === "string",
       ))) &&
   (value.proxyUsed === undefined || typeof value.proxyUsed === "boolean") &&
-  (value.body === undefined || isNavigationBody(value.body)) &&
+  (value.body === undefined || isScrapeBody(value.body, value.bodyEncoding)) &&
   (value.responseHeaders === undefined || stringRecord(value.responseHeaders)) &&
   [value.contentType, value.screenshot, value.mhtml, value.certificateError].every(optionalString) &&
   (value.consoleLogs === undefined || (Array.isArray(value.consoleLogs) && value.consoleLogs.every(isConsoleLog))) &&
