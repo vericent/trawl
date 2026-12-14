@@ -8,7 +8,16 @@ import { scrapeRoute } from "./routes/scrape"
 import { sessionsRoute } from "./routes/sessions"
 import { v1Route } from "./routes/v1"
 
-const createApi = () => new Elysia().use(sessionsRoute()).use(scrapeRoute()).use(v1Route()).listen(0)
+// Fork (R-1213-03): the fixture is on 127.0.0.1, which the routes' egress guard and public-only
+// sessions refuse by design; these tests check the session machinery, so they take the routes with
+// the unguarded deps and a pool whose sessions aren't forced public-only. The guard itself is
+// checked in production wiring by egressDefaults.integration.test.ts.
+const createApi = () =>
+  new Elysia()
+    .use(sessionsRoute(getDeps))
+    .use(scrapeRoute(getDeps))
+    .use(v1Route({ orchestratorDeps: getDeps }))
+    .listen(0)
 
 describe.skipIf(process.env.TRAWL_BROWSER_SESSION_TESTS !== "1")("persistent browser session integration", () => {
   let fixture: ReturnType<typeof Bun.serve>
@@ -73,7 +82,7 @@ describe.skipIf(process.env.TRAWL_BROWSER_SESSION_TESTS !== "1")("persistent bro
         )
       },
     })
-    await initPool({ poolSize: 1, headfulPoolSize: 0 })
+    await initPool({ poolSize: 1, headfulPoolSize: 0, publicOnlySessions: false })
     api = createApi()
   }, 120000)
   // Pool close deadlines can exceed Bun's default five-second hook timeout.

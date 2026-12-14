@@ -10,7 +10,7 @@ import {
 import type { CaptureStore } from "../captureStore"
 import { captures } from "../captures"
 import { FLARESOLVERR_COOKIE_FALLBACK } from "../config"
-import { getDeps, getPool } from "../deps"
+import { getDeps, getPool, withPublicEgress } from "../deps"
 import { requestId } from "../logger"
 import { type MetricsStore, metrics } from "../metrics"
 import { runLoggedScrape } from "../requestLogging"
@@ -29,7 +29,8 @@ interface V1RouteOptions {
 export function v1Route({
   runScrape = scrape,
   poolReady = () => Boolean(getPool()),
-  orchestratorDeps = getDeps,
+  // Fork (R-1213-03): /v1 reaches public destinations only, as /scrape does (routes/scrape.ts)
+  orchestratorDeps = () => withPublicEgress(getDeps()),
   metricsStore = metrics,
   cookieFallback = FLARESOLVERR_COOKIE_FALLBACK,
   captureStore = captures,

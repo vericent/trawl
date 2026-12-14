@@ -289,6 +289,10 @@ interface InitPoolOptions {
   coldBoot?: boolean
   createPool?: (options: BrowserPoolOptions) => BrowserPool
   initCache?: () => Promise<void>
+  // Fork (R-1213-03): every session public-only. A code parameter for tests whose fixtures are on
+  // 127.0.0.1 (which the egress guard refuses); there is no setting for it, and index.ts's
+  // initPool() always takes the default
+  publicOnlySessions?: boolean
 }
 
 export const getPool = () => state.pool
@@ -314,6 +318,7 @@ export const initPool = async ({
   coldBoot = BROWSER_COLD_BOOT,
   createPool = (options) => new BrowserPool(options),
   initCache = initSessionCache,
+  publicOnlySessions = true,
 }: InitPoolOptions = {}): Promise<void> => {
   const poolState = coldBoot ? "cold" : "warm"
   const pool = createPool({
@@ -379,7 +384,7 @@ export const initPool = async ({
     ttlMs: BROWSER_SESSION_TTL_SECONDS * 1_000,
     networkProxy: (upstream) => publicEgress.proxyFor(upstream),
     directNetworkProxy,
-    publicOnlyAlways: true,
+    publicOnlyAlways: publicOnlySessions,
   })
 
   try {
