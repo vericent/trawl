@@ -40,6 +40,7 @@ import {
   proxyAuthenticationFailure,
   proxyResponseFailure,
 } from "../utils/proxyFailure"
+import { primeEgressProxy } from "../utils/proxyPrime"
 import {
   browserDocumentHtml,
   type CapturedResponse,
@@ -118,6 +119,7 @@ async function runBrowserTierTask<T extends 3 | 4>(
       await context.clearCookies()
       await context.addCookies(normalizeInputCookies(capture.cookies, url))
     }
+    await primeEgressProxy(context, { networkProxy: capture.networkProxy, headers: extraHeaders, method, budget })
     const page = capture.sessionPage ?? (await context.newPage())
     if (capture.observePage) stopObserving = observeBrowserPage(page, tier, handle, capture, budget)
     const storageRestore =

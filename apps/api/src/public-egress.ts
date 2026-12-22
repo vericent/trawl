@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto"
 import http, { type IncomingMessage, type Server, type ServerResponse } from "node:http"
 import type { Socket } from "node:net"
-import { RequestValidationError } from "@trawl/tiers"
+import { PROXY_PRIME_HOST, RequestValidationError } from "@trawl/tiers"
 import {
   type HostLookup,
   NonPublicDestinationError,
@@ -207,6 +207,11 @@ export class PublicEgressProxy {
     }
     const { url, hostname } = parsePublicHttpUrl(req.url ?? "", this.options.publicOnly !== false)
     if (url.protocol !== "http:") throw new RequestValidationError("HTTPS requires CONNECT", 400)
+    // Fork: a browser context authenticating ahead of its target (tiers' proxyPrime.ts). Nothing is dialled.
+    if (hostname === PROXY_PRIME_HOST) {
+      res.writeHead(204).end()
+      return
+    }
     req.socket.setTimeout(0)
     const abort = new AbortController()
     res.once("close", () => abort.abort())
