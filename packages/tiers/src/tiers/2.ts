@@ -33,6 +33,7 @@ import { followMetaRefresh } from "../utils/metaRefresh"
 import { installOutboundPolicy, type OutboundUrlValidator } from "../utils/outboundPolicy"
 import { installPostReplayRoute } from "../utils/postReplay"
 import { EGRESS_REFUSED, egressRefused, isEgressRefusalError, proxyAuthenticationFailure } from "../utils/proxyFailure"
+import { primeEgressProxy } from "../utils/proxyPrime"
 import { browserDocumentHtml, captureResponse, isHtmlContentType } from "../utils/response"
 import type { RouteLike } from "../utils/sanitize"
 import { routeContinueOverrides } from "../utils/sanitize"
@@ -87,6 +88,12 @@ async function runTier2Task(
       activeContext = await openingContext
       budget.check()
     }
+    await primeEgressProxy(activeContext, {
+      networkProxy: capture.networkProxy,
+      headers: extraHeaders,
+      method,
+      budget,
+    })
     openingPage = activeContext.newPage()
     page = await openingPage
     if (capture.observePage) stopObserving = observeBrowserPage(page, 2, handle, capture, budget)

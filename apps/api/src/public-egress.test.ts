@@ -5,6 +5,7 @@ import https from "node:https"
 import net, { type Socket } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { PROXY_PRIME_HOST } from "@trawl/tiers"
 import { runTier1 } from "../../../packages/tiers/src/tiers/1"
 import { probeLandingHost } from "../../../packages/tiers/src/utils/crossedLanding"
 import { publicEgress } from "./deps"
@@ -44,6 +45,30 @@ describe("public destination egress", () => {
     } finally {
       unregister()
       await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
+  })
+  test("a context's priming request is answered by the proxy, authenticated, and never dialled", async () => {
+    const dialled: string[] = []
+    const proxy = new PublicEgressProxy({
+      lookup: async (hostname) => {
+        dialled.push(hostname)
+        return [{ address: "1.1.1.1", family: 4 }]
+      },
+      connect: async (ip) => {
+        dialled.push(ip)
+        throw new Error("must not connect")
+      },
+    })
+    try {
+      const url = await proxy.proxyFor()
+      expect((await fetch(`http://${PROXY_PRIME_HOST}/`, { proxy: url })).status).toBe(204)
+      const anonymous = new URL(url)
+      anonymous.username = ""
+      anonymous.password = ""
+      expect((await fetch(`http://${PROXY_PRIME_HOST}/`, { proxy: anonymous.href })).status).toBe(407)
+      expect(dialled).toEqual([])
+    } finally {
+      await proxy.close()
     }
   })
   test("route cache eviction preserves active credentials and forged tokens fail closed", async () => {
