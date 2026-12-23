@@ -45,9 +45,10 @@ export {
   needsJs,
 } from "./utils/detect"
 export { isGoogleSorryUrl } from "./utils/googleSorry"
+export { encodeLegacyCharset, SINGLE_BYTE_ENCODINGS } from "./utils/legacyEncoding"
 export { PROXY_PRIME_HOST } from "./utils/proxyPrime"
 export { normalizeProxy, ProxyPool, type ProxySelection } from "./utils/proxyRotator"
-export { isCharsetLessUtf8HtmlFragment, isHtmlContentType } from "./utils/response"
+export { isCharsetLessUtf8HtmlFragment, isHtmlContentType, responseCharset } from "./utils/response"
 export {
   isSafeHttpMethod,
   isValidMethod,
