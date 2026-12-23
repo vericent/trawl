@@ -30,6 +30,7 @@ import { type MainDocumentResponseTracking, trackMainDocumentResponses } from ".
 import { followMetaRefresh } from "../utils/metaRefresh"
 import { isHardNetworkFailure } from "../utils/network"
 import { installOutboundPolicy, type OutboundUrlValidator } from "../utils/outboundPolicy"
+import { splitPageHeaders } from "../utils/pageHeaders"
 import { installPostReplayRoute } from "../utils/postReplay"
 import {
   EGRESS_REFUSED,
@@ -119,7 +120,8 @@ async function runBrowserTierTask<T extends 3 | 4>(
       await context.clearCookies()
       await context.addCookies(normalizeInputCookies(capture.cookies, url))
     }
-    await primeEgressProxy(context, { networkProxy: capture.networkProxy, headers: extraHeaders, method, budget })
+    const { pageHeaders, routeHeaders } = splitPageHeaders(extraHeaders, method)
+    await primeEgressProxy(context, { networkProxy: capture.networkProxy, headers: routeHeaders, method, budget })
     const page = capture.sessionPage ?? (await context.newPage())
     if (capture.observePage) stopObserving = observeBrowserPage(page, tier, handle, capture, budget)
     const storageRestore =
@@ -131,11 +133,15 @@ async function runBrowserTierTask<T extends 3 | 4>(
     await capture.externalCaptcha?.preparePage(page)
     await installOutboundPolicy(page, validateOutboundUrl)
     const initialCookies = snapshotChallengeCookies(await context.cookies())
+    if (Object.keys(pageHeaders).length > 0) {
+      pageTeardowns.push(() => page.setExtraHTTPHeaders({}))
+      await page.setExtraHTTPHeaders(pageHeaders)
+    }
     if (capture.postReplay) {
-      pageTeardowns.push(await installPostReplayRoute(page, url, extraHeaders, body, capture.postReplay))
-    } else if ((extraHeaders && Object.keys(extraHeaders).length > 0) || method === "POST") {
+      pageTeardowns.push(await installPostReplayRoute(page, url, routeHeaders, body, capture.postReplay))
+    } else if ((routeHeaders && Object.keys(routeHeaders).length > 0) || method === "POST") {
       const override = (route: RouteLike) => {
-        route.continue(routeContinueOverrides(route, extraHeaders, method, body))
+        route.continue(routeContinueOverrides(route, routeHeaders, method, body))
       }
       await page.route(url, override)
       pageTeardowns.push(() => page.unroute(url, override))

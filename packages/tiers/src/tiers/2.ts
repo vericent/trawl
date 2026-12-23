@@ -31,6 +31,7 @@ import { isGoogleSorryUrl } from "../utils/googleSorry"
 import { type MainDocumentResponseTracking, trackMainDocumentResponses } from "../utils/mainResponse"
 import { followMetaRefresh } from "../utils/metaRefresh"
 import { installOutboundPolicy, type OutboundUrlValidator } from "../utils/outboundPolicy"
+import { splitPageHeaders } from "../utils/pageHeaders"
 import { installPostReplayRoute } from "../utils/postReplay"
 import { EGRESS_REFUSED, egressRefused, isEgressRefusalError, proxyAuthenticationFailure } from "../utils/proxyFailure"
 import { primeEgressProxy } from "../utils/proxyPrime"
@@ -88,9 +89,10 @@ async function runTier2Task(
       activeContext = await openingContext
       budget.check()
     }
+    const { pageHeaders, routeHeaders } = splitPageHeaders(extraHeaders, method)
     await primeEgressProxy(activeContext, {
       networkProxy: capture.networkProxy,
-      headers: extraHeaders,
+      headers: routeHeaders,
       method,
       budget,
     })
@@ -117,13 +119,13 @@ async function runTier2Task(
       })),
     )
 
-    await page.setExtraHTTPHeaders({ "User-Agent": session.userAgent })
+    await page.setExtraHTTPHeaders({ ...pageHeaders, "User-Agent": session.userAgent })
 
     if (capture.postReplay) {
-      await installPostReplayRoute(page, url, extraHeaders, body, capture.postReplay)
-    } else if ((extraHeaders && Object.keys(extraHeaders).length > 0) || method === "POST") {
+      await installPostReplayRoute(page, url, routeHeaders, body, capture.postReplay)
+    } else if ((routeHeaders && Object.keys(routeHeaders).length > 0) || method === "POST") {
       await page.route(url, (route: RouteLike) => {
-        route.continue(routeContinueOverrides(route, extraHeaders, method, body))
+        route.continue(routeContinueOverrides(route, routeHeaders, method, body))
       })
     }
 
