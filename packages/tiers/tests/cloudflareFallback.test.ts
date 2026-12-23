@@ -137,3 +137,29 @@ test("ordinary page readiness retains its full budget with residential fallback 
   expect(result.html).toBe(content)
   expect(site.released()).toBe(1)
 }, 5000)
+
+// Fork: with one residential proxy configured, one site's refusal must not take Tier 4 from the next site.
+test.each([1, 2])("a refusal at Tier 4 with a pool of %i leaves a port for the next site", async (size) => {
+  const site = fixture()
+  site.deps.minTier = 4
+  site.deps.residentialProxyPool = new ProxyPool(
+    Array.from({ length: size }, (_, i) => `http://residential${i}.example:8080`),
+  )
+  let asked = 0
+  const tier4 = async (url: string) => {
+    asked++
+    return url.includes("refuses")
+      ? { tier: 4 as const, status: "blocked" as const, durationMs: 1, reason: "http-403" }
+      : { tier: 4 as const, status: "success" as const, durationMs: 1, html: content }
+  }
+  await expect(scrape({ url: "https://refuses.example/", maxTimeout: 5000 }, site.deps, { tier4 })).rejects.toThrow()
+  if (size === 1) {
+    const result = await scrape({ url: "https://fixture.example/", maxTimeout: 5000 }, site.deps, { tier4 })
+    expect(result.tier).toBe(4)
+    expect(asked).toBe(2)
+  } else {
+    // more than one: the refused one still cools down and the next is tried, as upstream
+    expect(asked).toBe(2)
+    expect(site.deps.residentialProxyPool?.hasAvailable()).toBe(true)
+  }
+})

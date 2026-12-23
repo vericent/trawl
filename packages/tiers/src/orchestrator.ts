@@ -1052,6 +1052,9 @@ async function scrapeWithinBudget(
       }
       const pool = deps.residentialProxyPool
       if (t4.status !== "blocked" || callerProxy || !pool || attempt + 1 >= MAX_PROXY_ATTEMPTS) break
+      // Fork: a pool of one has nothing to fail over to. Cooling it down takes Tier 4 from every other
+      // site for five minutes because one site refused it.
+      if (pool.size === 1) break
       await checkPostReplay(t4)
       pool.markBad(proxy4)
       const next = pool.next(domain)
