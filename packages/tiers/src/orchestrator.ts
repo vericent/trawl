@@ -29,7 +29,7 @@ import { HttpSessionCookies, httpReplayProof } from "./utils/httpSessionCookies"
 import { metaRefreshTarget } from "./utils/metaRefresh"
 import { PostReplay } from "./utils/postReplay"
 import { EGRESS_REFUSED, EGRESS_REFUSED_MESSAGE } from "./utils/proxyFailure"
-import { type ProxyPool, proxyIdentity } from "./utils/proxyRotator"
+import { normalizeProxy, type ProxyPool, proxyIdentity } from "./utils/proxyRotator"
 import { decodeTextBody, isHtmlContentType, isNonHtmlTextContentType, isTextContentType } from "./utils/response"
 import {
   isSafeHttpMethod,
@@ -274,7 +274,7 @@ async function scrapeWithinBudget(
 ): Promise<ScrapeResult> {
   const totalStart = Date.now()
   const target = prepareTargetRequest(req)
-  req = { ...req, url: target.url }
+  req = { ...req, url: target.url, proxy: normalizeProxy(req.proxy) ?? req.proxy }
   const namedSession = req.sessionId ? deps.sessions?.options(req.sessionId) : undefined
   if (req.sessionId && !deps.sessions) throw new RequestValidationError("Browser sessions are unavailable", 503)
   if (namedSession) {
