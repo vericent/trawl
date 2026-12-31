@@ -63,14 +63,15 @@ const stats: StatsResponse = { browsers: 1, available: 1, busy: 0, stalled: 0, l
 describe("SDK response boundary", () => {
   test("accepts legacy responses, nullable capture fields and unknown future fields", async () => {
     expect(await clientFor(page).scrape({ url: page.url })).toEqual(page)
-    const bodies: NonNullable<ScrapeResponse["body"]>[] = ["SGk=", ""]
+    const bodies: NonNullable<ScrapeResponse["body"]>[] = [
+      { "0": 72, "1": 105 },
+      { type: "Buffer", data: [72, 105] },
+    ]
     for (const body of bodies) {
       expect((await clientFor({ ...page, body }).scrape({ url: page.url })).body).toEqual(body)
     }
-    // upstream's per-byte body never comes from the fork's server
-    await expect(clientFor({ ...page, body: { "0": 72, "1": 105 } }).scrape({ url: page.url })).rejects.toThrow(
-      "Unexpected TRAWL API response",
-    )
+    const encoded = { ...page, body: "SGk=", bodyEncoding: "base64" as const }
+    expect(await clientFor(encoded).scrape({ url: page.url, responseBody: "base64" })).toEqual(encoded)
     const data = { ...detailed, futureMetadata: { enabled: true } }
     expect(await clientFor(data).inspect({ url: page.url })).toMatchObject(data)
     expect(await clientFor(page).inspect({ url: page.url })).toEqual({
@@ -93,6 +94,9 @@ describe("SDK response boundary", () => {
     { name: "invalid proxy flag", patch: { proxyUsed: "false" } },
     { name: "invalid navigation bytes", patch: { body: { "0": "72" } } },
     { name: "out-of-range Buffer bytes", patch: { body: { type: "Buffer", data: [256] } } },
+    { name: "base64 body without its encoding", patch: { body: "SGk=" } },
+    { name: "byte-array body marked base64", patch: { body: { "0": 72 }, bodyEncoding: "base64" } },
+    { name: "unknown body encoding", patch: { body: "SGk=", bodyEncoding: "hex" } },
     { name: "invalid response headers", patch: { responseHeaders: { "content-type": ["text/html"] } } },
     { name: "invalid content type", patch: { contentType: null } },
     { name: "invalid screenshot", patch: { screenshot: 1 } },

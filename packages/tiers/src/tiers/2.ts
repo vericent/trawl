@@ -3,6 +3,7 @@ import { closeTemporaryContext, newFreshContext } from "@trawl/browser"
 import type { Cookie, SessionData } from "@trawl/types"
 import { capturePageFavicons } from "../favicons"
 import { solvePageCaptchas } from "../solvers"
+import { solveAnubis } from "../solvers/anubis"
 import { isAnubisVerificationUrl } from "../utils/anubis"
 import { waitForAnubisResolution } from "../utils/anubisWait"
 import { waitForBaxiaNavigation } from "../utils/baxiaWait"
@@ -168,6 +169,12 @@ async function runTier2Task(
         )
       return { tier: 2, ...terminal, durationMs: Date.now() - start }
     }
+    if (
+      capture.anubisDetected &&
+      hasAnubisChallenge(html) &&
+      (await solveAnubis(page, budget.remaining(), budget.signal))
+    )
+      html = await page.content()
     const anubis = hasAnubisChallenge(html)
     if (!anubis && !isBlocked(mainResponse.status, html)) {
       if (capture.anubisDetected) {
@@ -392,7 +399,7 @@ async function runTier2Task(
     // responses, the network log or the MHTML archive.
     const icons = capture.favicons ? await capturePageFavicons(page, budget.remaining()) : undefined
 
-    const cookies: Cookie[] = toCookies(await activeContext.cookies())
+    const cookies: Cookie[] = toCookies(await activeContext.cookies(page.url()))
 
     const captured = await captureResponse(mainResponse.response)
 

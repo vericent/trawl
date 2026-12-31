@@ -27,6 +27,7 @@ export interface InputCookie {
 // Single source of truth for the request-method union - @trawl/tiers derives its
 // runtime SUPPORTED_METHODS array from this same literal set (see sanitize.ts).
 export type SupportedMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS" | "TRACE" | "QUERY"
+export type ResponseBodyMode = "auto" | "raw" | "base64"
 export type TargetAuth =
   | { type: "basic"; username: string; password: string }
   | { type: "bearer"; token: string }
@@ -50,6 +51,10 @@ export interface ScrapeRequest {
   method?: SupportedMethod
   body?: string
   bodyEncoding?: "base64"
+  // How the native API returns the target's response bytes as `body`, as received. "auto": omitted
+  // when `html` already carries the content, byte array otherwise. Fork: with no mode named there is
+  // no `body` at all, and `includeBody` takes precedence over a mode.
+  responseBody?: ResponseBodyMode
   /** Explicit target credentials; requires HTTP-only maxTier: 1. Instance authentication is separate. */
   targetAuth?: TargetAuth
   httpReplay?: boolean
@@ -250,10 +255,11 @@ export interface ScrapeResponse {
   captchasSolved?: string[] // captcha types solved during this request (e.g. ['turnstile', 'recaptcha-v2'])
   captchaDiagnostics?: { kind: string; status: string }[]
   proxyUsed?: boolean // true if the winning tier routed through a proxy
-  // The response's bytes, base64, only when the request set `includeBody`. Content-Encoding is
-  // already undone (the bytes are the identity representation; `responseHeaders` still name the
-  // upstream's encoding).
-  body?: string
+  // The response's bytes, only when the request asked. `includeBody`: base64, Content-Encoding
+  // already undone (`responseHeaders` still name the upstream's encoding). `responseBody`: shaped by
+  // its mode, as received; byte arrays are numeric keys (Bun Uint8Array JSON) or type/data (browser
+  // Buffer JSON). A base64 string comes with `bodyEncoding: "base64"`.
+  body?: Record<string, number> | { type: "Buffer"; data: number[] } | string
   bodyEncoding?: "base64"
   // Upstream response headers (lowercased keys), preserved verbatim so the proxy
   // can forward Set-Cookie, Content-Disposition, Content-Range, cache validators, etc.
@@ -407,6 +413,29 @@ export interface SessionTypeRequest {
   maxTimeout?: number
 }
 
+// `frame` is an iframe selector, or a list of them from the outermost frame to the innermost.
+export type SessionHoverRequest = ({ selector: string; text?: never } | { text: string; selector?: never }) & {
+  frame?: string | string[]
+  steps?: number
+  maxTimeout?: number
+}
+
+// With `frame`, x and y count from the innermost frame's content edge; otherwise they are viewport pixels.
+export interface SessionMouseRequest {
+  x: number
+  y: number
+  frame?: string | string[]
+  steps?: number
+  maxTimeout?: number
+}
+
+// Where the pointer rests after hover or mouse, in viewport CSS pixels.
+export interface SessionPointerResponse {
+  status: "ok"
+  x: number
+  y: number
+}
+
 export const CAPTCHA_TYPES = [
   "turnstile",
   "recaptcha",
@@ -417,6 +446,9 @@ export const CAPTCHA_TYPES = [
   "cap",
   "shumei",
   "baxia-nc",
+  "captchafox",
+  "tcaptcha",
+  "funcaptcha",
 ] as const
 export type CaptchaType = (typeof CAPTCHA_TYPES)[number]
 

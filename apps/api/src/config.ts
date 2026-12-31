@@ -224,6 +224,7 @@ export const residentialProxyPool = ProxyPool.fromEnv(
   process.env.RESIDENTIAL_PROXY_LIST_FILE,
   SCRAPE_PROXY_SELECTION,
 )
+export const RESIDENTIAL_PROXY_RECONNECTS = nonNegativeInteger(process.env.RESIDENTIAL_PROXY_RECONNECTS, 0)
 
 // Trusted callers on /scrape: Cookie, Authorization and User-Agent reach the site at tier 1, as the
 // MITM proxy passes them, instead of being dropped. Only for a trawl that answers its owner's own

@@ -21,6 +21,7 @@ interface ScrapeRequest {
   method?: string                       // target HTTP method, default GET
   body?: string                         // text, or canonical base64 with bodyEncoding
   bodyEncoding?: "base64"               // decode bytes before contacting the target
+  responseBody?: "auto" | "raw" | "base64" // how the response returns target bytes; unset, no body
   targetAuth?: TargetAuth               // explicit HTTP-only target credentials, see below
   detectWaf?: boolean                    // identify WAF providers offline, default true
   maxTimeout?: number                    // ms, default SCRAPE_MAX_TIMEOUT_MS (60000)
@@ -86,12 +87,13 @@ when a known JSON endpoint provides that data directly.
 | `url`                       | string   | -        | The URL to scrape                                                                                                                                                                                                                                                                                                                                         |
 | `maxTimeout`                | number   | `SCRAPE_MAX_TIMEOUT_MS` (60000)    | Max total time in milliseconds; an explicit value overrides the deployment default                                                                                                                                                                                                                                                                                                                            |
 | `skipHttp`                  | boolean  | false    | Skip Tier 1 (go straight to browser)                                                                                                                                                                                                                                                                                                                      |
-| `httpReplay`                | boolean  | false    | Let a `POST` reuse browser-verified Cloudflare or Anubis clearance from the shared HTTP jar in Tier 1 (the generic document proof does not qualify), including cookies set by earlier replayed requests of that origin. The replay uses the request's own deadline; a timeout, disconnect or other ambiguous outcome returns an error without resending the POST, and only an explicit challenge rejection of the submitted request itself (Cloudflare header or 403/503 interstitial, Anubis or AWS WAF header) falls back to the browser tiers within the remaining deadline; replies that merely resemble a challenge, widget or script-only shell are errors - see [Session Cache](/architecture/session-cache#automatic-http-clearance-reuse) |
+| `responseBody`              | string   | unset    | How the response returns the target's bytes as `body`. `auto` omits `body` when `html` already carries the content and returns binary content (where `html` is `""`) as a byte array. `raw` always returns the byte array. `base64` returns a base64 string with `bodyEncoding: "base64"`, about a tenth of the byte-array size. Unset, no `body` is returned; `includeBody` takes precedence - see [Response body bytes](#response-body-bytes) |
+| `httpReplay`                | boolean  | false    | Let a `POST` reuse browser-verified Cloudflare or Anubis clearance from the shared HTTP jar in Tier 1 (the generic document proof does not qualify), including cookies set by earlier replayed requests of that origin and through the same proxy route for a proxy-bound session. The replay uses the request's own deadline; a timeout, disconnect or other ambiguous outcome returns an error without resending the POST, and only an explicit challenge rejection of the submitted request itself (Cloudflare header or 403/503 interstitial, Anubis or AWS WAF header) falls back to the browser tiers within the remaining deadline; replies that merely resemble a challenge, widget or script-only shell are errors - see [Session Cache](/architecture/session-cache#automatic-http-clearance-reuse) |
 | `maxTier`                   | 1-4      | 4        | Never escalate beyond this tier                                                                                                                                                                                                                                                                                                                           |
 | `minTier`                   | 1-4      | -        | Start at this tier, for this request only. Raises the deployment's `SCRAPE_MIN_TIER`, never lowers it. `4` starts with the configured residential proxy (or `proxy`) and fails if there is none. Cannot exceed `maxTier`                                                                                                                                  |
 | `sessionId`                 | string   | hostname | Override the Redis session key                                                                                                                                                                                                                                                                                                                            |
 | `headers`                   | object   | -        | Custom headers forwarded to the target across all tiers - see [Custom Headers](/api-reference/custom-headers)                                                                                                                                                                                                                                             |
-| `proxy`                     | string   | -        | Strict proxy route for this request. HTTP(S) proxies are used by Tier 1 and browser tiers; SOCKS proxies skip Tier 1. Direct Tier 1 and the unproxied Tier 2 cache are never used - see [Configuration § Proxies](/getting-started/configuration#proxies)                                                                                                 |
+| `proxy`                     | string   | -        | Strict proxy route for this request. HTTP(S) proxies are used by Tier 1 and browser tiers. SOCKS5 proxies also use Tier 1 when the transport can route them without falling back direct (`TIER1_TRANSPORT=wreq` or the API public egress tunnel); plain Bun fetch skips Tier 1 for SOCKS5. Direct Tier 1 and the unproxied Tier 2 cache are never used, and a cached proxy-bound session replays over HTTP only through the same proxy route - see [Configuration § Proxies](/getting-started/configuration#proxies) |
 | `screenshot`                | boolean  | false    | Capture a base64 JPEG of the viewport on browser tiers (2-4) and return it as `screenshot`. Tier 1 never produces one; use `skipHttp: true` to force a browser attempt                                                                                                                                                                                    |
 | `screenshotFullPage`        | boolean  | false    | Capture the whole page when `screenshot: true`, up to 6,000 pixels high and 12 million pixels total. Oversized captures leave `screenshot` unset                                                                                                                                                                                                          |
 | `screenshotWaitForSelector` | string   | -        | Wait up to 10 seconds for a visible CSS selector before capturing a screenshot; a timeout leaves `screenshot` unset                                                                                                                                                                                                                                       |
@@ -112,6 +114,17 @@ when a known JSON endpoint provides that data directly.
 | `includeBody`               | boolean  | false    | Also return the response's bytes as `body`, base64, with any Content-Encoding undone (`bodyEncoding: "base64"`). Text answers already arrive in `html`; use this for binary files such as a gzipped sitemap served as `application/gzip`, where `html` is empty |
 | `maxRedirects`              | number   | -        | Tier 1 follows at most this many redirects (0 to 19); the next 3xx comes back as the answer, with its `location` and `set-cookie` in `responseHeaders`, so the caller can follow it and keep each hop's cookies. Needs `maxTier: 1` |
 | `returnRefusals`            | boolean  | false    | With `maxTier: 1`, a refusal (403, 429, a block page) or a page tier 1 would hand to a browser (a challenge, a captcha widget, a JavaScript shell) comes back as the answer, with its `statusCode`, `responseHeaders` (such as `retry-after`) and page in `html`, instead of a 500 with no page. `timings[0]` carries tier 1's verdict (`status`, `reason`) |
+
+### Response body bytes
+
+`html` is the text view of the page. `body` holds the target's response bytes as the winning
+tier received them, so a Tier 1 body may still be compressed; check
+`responseHeaders['content-encoding']`. With neither `responseBody` nor `includeBody` set, there is no
+`body`. With `responseBody: "auto"`, `body` is left out whenever `html` is non-empty, because a byte array costs 4-14 JSON bytes per source byte and
+would send the page twice. Binary responses such as PDFs or images have `html: ""` and keep
+`body` as a byte array: Tier 1 returns an object keyed by byte index (`{"0":37,"1":80,...}`),
+the browser tiers return `{ "type": "Buffer", "data": [...] }`. Ask for `responseBody: "base64"`
+to get a base64 string instead, or `responseBody: "raw"` to keep `body` on text pages too.
 
 ### Binary bodies and target authentication
 
@@ -187,8 +200,10 @@ interface ScrapeResult {
   mhtml?: string               // bounded multipart/related archive, only for requested successful HTML browser results
   certificateError?: string    // why the certificate failed verification, only when ignoreCertificateErrors was set and a verified attempt observed it
   favicons?: FaviconEntry[]    // the page's icons, only when requested and a browser tier served the page
-  body?: string                // the response's bytes, base64, Content-Encoding undone; only with includeBody
-  bodyEncoding?: 'base64'      // present with body
+  body?: Record<string, number> | { type: 'Buffer'; data: number[] } | string  // only when asked: see includeBody and responseBody
+  bodyEncoding?: 'base64'      // set when body is a base64 string
+  responseHeaders?: Record<string, string>  // upstream response headers, lowercased keys
+  contentType?: string         // same as responseHeaders['content-type']
 }
 
 interface ConsoleLogEntry {
