@@ -19,6 +19,7 @@ import { requestId } from "../logger"
 import { type MetricsStore, metrics } from "../metrics"
 import { preparePageOperation } from "../pageContent/options"
 import { runLoggedScrape } from "../requestLogging"
+import { serializeResponseBody } from "../responseBody"
 import { requestUrl, validateScrapeRequest } from "../validation"
 
 // The JSON answer's `body`: absent unless the request set `includeBody`, then base64 of the
@@ -119,7 +120,13 @@ export function scrapeRoute(
           parameters: sessionId === undefined ? (body as unknown as Record<string, unknown>) : { ...body, sessionId },
         },
       )
-      return { ...(output ?? publicScrapeResult(result, req.includeBody === true)), requestId: id }
+      // Fork: `includeBody` keeps its own contract; upstream's `responseBody` applies when a caller
+      // names a mode. With neither, no body.
+      const shaped =
+        req.responseBody !== undefined && req.includeBody !== true
+          ? serializeResponseBody(result, req.responseBody)
+          : publicScrapeResult(result, req.includeBody === true)
+      return { ...(output ?? shaped), requestId: id }
     } catch (err) {
       if (err instanceof RequestValidationError) {
         set.status = err.statusCode
